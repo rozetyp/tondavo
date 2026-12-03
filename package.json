@@ -1,6 +1,6 @@
 {
   "name": "tondavo",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Test and debug your localhost web app on a real phone (iPhone Safari or any mobile browser) over HTTPS from a QR code. Your AI coding agent reads the page's errors and screen, taps, types and runs JS, via MCP or commands.",
   "homepage": "https://tondavo.com",
   "license": "MIT",

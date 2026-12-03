@@ -1,4 +1,5 @@
 'use strict';
+process.env.TONDAVO_NO_BROWSER = '1'; // spawned CLIs must not open pairing pages in this computer's browser
 
 const assert = require('assert');
 const fs = require('fs');

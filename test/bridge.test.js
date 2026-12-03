@@ -1,4 +1,5 @@
 'use strict';
+process.env.TONDAVO_NO_BROWSER = '1'; // spawned CLIs must not open pairing pages in this computer's browser
 
 // Two ways a real dev server broke behind tondavo (found 2026-12-02 with Vite 8.4 and Next.js 16.5):
 // Vite listens on ::1 only, and Next 16.2+ blocks dev files whose Origin isn't localhost.

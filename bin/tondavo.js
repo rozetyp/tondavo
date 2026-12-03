@@ -11,6 +11,9 @@ const crypto = require('crypto');
 const { createBridgeServer } = require('../lib/server');
 const { watchDirectory } = require('../lib/watch');
 const { renderQrTerminal } = require('../lib/qr');
+const { createPanel } = require('../lib/panel');
+const { startPairPage } = require('../lib/pairpage');
+const { spawn } = require('child_process');
 const { connectEdgeTunnel } = require('../lib/tunnel-client');
 
 const COMMON_PORTS = [5173, 3000, 5174, 4321, 8080, 8000, 8888, 4000]; // Vite and Next first; not 5000 (AirPlay on macOS)
@@ -121,7 +124,7 @@ function callControlApi(session, method, route, bodyObj = null) {
   });
 }
 
-const BOOLEAN_FLAGS = new Set(['lan', 'no-watch', 'json', 'help', 'capture', 'new', 'version']);
+const BOOLEAN_FLAGS = new Set(['lan', 'no-watch', 'json', 'help', 'capture', 'new', 'version', 'no-open']);
 
 // Runs on the phone (sent via eval): what is visible right now, top to bottom, as text an agent can read.
 // Safari can't screenshot its own page, so this is the agent's view of the screen. Never password values.
@@ -241,6 +244,7 @@ function printHelp() {
   --lan            Skip the edge: plain http on your Wi-Fi (no mic / WebCrypto on phones)
   --bridge <port>  Fixed local bridge port (default: 8788, falls back to free port)
   --no-watch       Disable automatic phone reload on file save
+  --no-open        Don't open the pairing page in your browser (also TONDAVO_NO_BROWSER=1)
   --capture        Real screenshots: the phone's first tap after each load starts iOS/Android screen sharing
 `);
 }
@@ -463,6 +467,9 @@ async function main() {
 
   // Edge mode listens only on this machine, LAN mode on Wi-Fi. The cookie gate stays on in both:
   // any web page open on this laptop can reach 127.0.0.1 (WebSockets have no CORS).
+  let panel = null;
+  let pairPage = null;
+  let pairedSummary = () => [];
   const bridge = createBridgeServer({
     targetPort,
     listenPort: requestedBridgePort,
@@ -470,7 +477,8 @@ async function main() {
     stateDir,
     roomSecret,
     requireRoomAuth: true,
-    capture: Boolean(flags.capture)
+    capture: Boolean(flags.capture),
+    onHello: (device, id) => { if (panel && panel.shown && pairPage.isNew(id)) panel.hide(pairedSummary(device)); }
   });
 
   const meta = await bridge.start();
@@ -518,20 +526,59 @@ async function main() {
   }
   fs.writeFileSync(bridge.sessionPath, JSON.stringify({ ...meta, tunnelId, openUrl }, null, 2), { mode: 0o600 });
 
-  console.log('');
-  console.log(`  \x1b[1;36mtondavo\x1b[0m \x1b[90m→\x1b[0m proxying \x1b[1mlocalhost:${targetPort}\x1b[0m ${targetUp ? '\x1b[32m(online)\x1b[0m' : '\x1b[33m(waiting for server…)\x1b[0m'}`);
-  console.log(`  \x1b[90mPhone URL:\x1b[0m   \x1b[1m${displayUrl}\x1b[0m \x1b[90m(private to your paired phone)\x1b[0m`);
-  console.log(`  \x1b[90mAgent log:\x1b[0m   .tondavo/live.jsonl`);
-  console.log(`  \x1b[90mAgent probe:\x1b[0m npx tondavo eval "document.title"  |  npx tondavo dom "button"`);
-  console.log('');
-  console.log(renderQrTerminal(openUrl, '  '));
-  console.log('');
-  if (edgeOrigin) {
-    console.log('  \x1b[90mPoint your phone\'s camera at the QR code.\x1b[0m');
-    if (!process.stdout.isTTY) console.log("  No terminal here (an agent or a log): get your phone's pairing link with `npx tondavo pair`.");
-    console.log(`  \x1b[90mPairing is open for ${Math.round(pairSeconds / 60)} min (${edgeKey ? 'owner key: no limits' : 'free: one phone per session; --new for another'}).${process.stdin.isTTY ? ' Keys: [c] reopen pairing · [r] reload phone · [q] quit' : ''}\x1b[0m\n`);
+  const header = `\x1b[1;36mtondavo\x1b[0m \x1b[90m→\x1b[0m localhost:${targetPort} ${targetUp ? '\x1b[32m● online\x1b[0m' : '\x1b[33m○ waiting for the server\x1b[0m'}`;
+  const phones = () => [...bridge.peers].filter((p) => p.readyState === 1 && p.device).map((p) => ({ id: p.deviceId, device: p.device }));
+  pairPage = await startPairPage({
+    openUrl, target: `localhost:${targetPort}`, lan: !edgeOrigin, pairSeconds: edgeOrigin ? pairSeconds : null, devices: phones,
+    reopen: () => edgeTunnel && edgeTunnel.openPairing()
+  });
+  // No browser to open: asked not to, CI, over SSH (it would open on the remote machine), or Linux without a display.
+  const noBrowser = flags['no-open'] || process.env.TONDAVO_NO_BROWSER || process.env.CI || process.env.SSH_CONNECTION ||
+    (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY);
+  // The page is for when nobody sees this terminal (an agent runs tondavo) or a big code is easier to scan.
+  // Skipped when a paired phone reconnects by itself within a few seconds.
+  if (!noBrowser) setTimeout(() => { if (!phones().length) openBrowser(pairPage.url); }, 4000).unref();
+
+  if (process.stdout.isTTY && process.env.TERM !== 'dumb') {
+    const mmss = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    pairedSummary = (device) => [
+      `  \x1b[32m✓ ${device} connected.\x1b[0m \x1b[90mThe QR is hidden: [c] shows it again.\x1b[0m`,
+      `  ${header} \x1b[90m· ${displayUrl} · agent log .tondavo/live.jsonl\x1b[0m`,
+      `  \x1b[90mKeys: [o] pairing page · [c] pair again · [r] reload phone · [q] quit\x1b[0m`,
+      ''
+    ];
+    panel = createPanel({
+      qr: renderQrTerminal(openUrl, '  '),
+      pairSeconds: edgeOrigin ? pairSeconds : null,
+      side: (st) => [
+        header,
+        `\x1b[90m${displayUrl}\x1b[0m`,
+        '',
+        "Point your phone's camera here.",
+        `\x1b[90m${edgeOrigin ? 'Your app opens over HTTPS, only on that phone.' : 'The phone must be on the same Wi-Fi.'}\x1b[0m`,
+        '',
+        st.left === 0 ? '\x1b[33mPairing closed.\x1b[0m [c] opens it again.' : `\x1b[36m${st.spin}\x1b[0m Waiting for your phone…`,
+        st.left === 0 ? '' : `\x1b[90m  ${st.verb}${st.left == null ? '' : ` · closes in ${mmss(st.left)}`}\x1b[0m`,
+        '',
+        `\x1b[90m${edgeOrigin ? (edgeKey ? 'Owner key: no limits.' : 'Free: one phone per session.') : 'Agent log: .tondavo/live.jsonl'}\x1b[0m`,
+        `\x1b[90m[o] pairing page  [c] pair again  [r] reload  [q] quit\x1b[0m`
+      ]
+    });
+    console.log('');
+    panel.show();
+    const already = phones()[0]; // a phone that reconnected before the panel was drawn
+    if (already) panel.hide(pairedSummary(already.device));
   } else {
-    console.log('  \x1b[90mScan the QR with the phone camera; the phone must be on the same Wi-Fi. Keys: [r] reload phone · [q] quit\x1b[0m\n');
+    console.log('');
+    console.log(`  ${header}`);
+    console.log(`  \x1b[90mPhone URL:\x1b[0m   \x1b[1m${displayUrl}\x1b[0m \x1b[90m(private to your paired phone)\x1b[0m`);
+    console.log(`  \x1b[90mAgent log:\x1b[0m   .tondavo/live.jsonl`);
+    console.log(`  \x1b[90mPairing page:\x1b[0m ${pairPage.url} \x1b[90m(this computer only)\x1b[0m`);
+    console.log('');
+    console.log(renderQrTerminal(openUrl, '  '));
+    console.log('');
+    console.log("  No terminal here (an agent or a log): the pairing page opens in this computer's browser, or get your phone's pairing link with `npx tondavo pair`.");
+    console.log(`  \x1b[90m${edgeOrigin ? `Pairing is open for ${Math.round(pairSeconds / 60)} min (${edgeKey ? 'owner key: no limits' : 'free: one phone per session; --new for another'}).` : 'The phone must be on the same Wi-Fi.'}\x1b[0m\n`);
   }
 
   const stopWatch = flags['no-watch']
@@ -551,9 +598,13 @@ async function main() {
       const ch = buf.toString('utf8');
       if (ch === '\u0003' || ch === 'q' || ch === 'Q') {
         shutdown();
-      } else if ((ch === 'c' || ch === 'C') && edgeOrigin) {
+      } else if (ch === 'c' || ch === 'C') {
         if (edgeTunnel) edgeTunnel.openPairing();
-        console.log(`\x1b[36mPairing open again for ${Math.round(pairSeconds / 60)} min: scan the QR.\x1b[0m`);
+        pairPage.reopened();
+        if (panel) panel.show();
+        else console.log(`\x1b[36mPairing open again${edgeOrigin ? ` for ${Math.round(pairSeconds / 60)} min` : ''}: scan the QR.\x1b[0m`);
+      } else if (ch === 'o' || ch === 'O') {
+        openBrowser(pairPage.url);
       } else if (ch === 'r' || ch === 'R') {
         const n = bridge.broadcastReload('keypress');
         console.log(`\x1b[36m↻ Reloaded ${n} connected device(s)\x1b[0m`);
@@ -566,6 +617,8 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     stopWatch();
+    if (panel) panel.stop();
+    pairPage.stop();
     if (edgeTunnel) edgeTunnel.stop();
     bridge.stop(); // not awaited: server.close() waits forever on open app WebSockets
     process.exit(0);
@@ -573,6 +626,12 @@ async function main() {
 
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+}
+
+// Opens a URL in this computer's default browser; silently does nothing where there is none (a cloud sandbox).
+function openBrowser(url) {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  try { spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch (_) {}
 }
 
 main().catch((err) => {
