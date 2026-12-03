@@ -10,8 +10,7 @@ const crypto = require('crypto');
 
 const { createBridgeServer } = require('../lib/server');
 const { watchDirectory } = require('../lib/watch');
-const { renderQrTerminal } = require('../lib/qr');
-const { createPanel } = require('../lib/panel');
+const { renderQrTerminal, besideQr } = require('../lib/qr');
 const { startPairPage } = require('../lib/pairpage');
 const { spawn } = require('child_process');
 const { connectEdgeTunnel } = require('../lib/tunnel-client');
@@ -261,7 +260,7 @@ async function runSubcommand(cmd, positional, flags) {
   // One phone per session; sending your app to other people's phones is Pro (share links), not this.
   if (cmd === 'pair') {
     console.log(session.openUrl);
-    console.error('Open this on your own phone to pair it (the same link as the QR code). One phone per session.');
+    console.error(`Open this on your own phone to pair it (the same link as the QR code).${session.openUrl.startsWith('https:') ? ' One phone per session.' : ''}`);
     return;
   }
 
@@ -467,9 +466,12 @@ async function main() {
 
   // Edge mode listens only on this machine, LAN mode on Wi-Fi. The cookie gate stays on in both:
   // any web page open on this laptop can reach 127.0.0.1 (WebSockets have no CORS).
-  let panel = null;
+  // Declared up front: a takeover can call shutdown() while start-up is still running.
   let pairPage = null;
-  let pairedSummary = () => [];
+  let stopWatch = () => {};
+  let autoOpen = null;
+  let shuttingDown = false;
+  const pairFile = path.join(stateDir, 'pair.html');
   const bridge = createBridgeServer({
     targetPort,
     listenPort: requestedBridgePort,
@@ -478,7 +480,7 @@ async function main() {
     roomSecret,
     requireRoomAuth: true,
     capture: Boolean(flags.capture),
-    onHello: (device, id) => { if (panel && panel.shown && pairPage.isNew(id)) panel.hide(pairedSummary(device)); }
+    onHello: (device, id) => { if (pairPage) pairPage.saw(id); }
   });
 
   const meta = await bridge.start();
@@ -510,6 +512,7 @@ async function main() {
           lostAt = 0;
         } else if (st === 'replaced') {
           process.stdout.write(`\x1b[33m! Another tondavo in this folder took over this session; this one stopped.\x1b[0m\n`);
+          setImmediate(() => shutdown()); // and really stop: no second pairing page, browser tab or reconnect messages
         } else if (st === 'expired') {
           process.stdout.write(`\x1b[33m! This session is over (free sessions last 8 hours). Restart tondavo for a new one.\x1b[0m\n`);
         } else if (connectedOnce && !lostAt) {
@@ -530,44 +533,52 @@ async function main() {
   const phones = () => [...bridge.peers].filter((p) => p.readyState === 1 && p.device).map((p) => ({ id: p.deviceId, device: p.device }));
   pairPage = await startPairPage({
     openUrl, target: `localhost:${targetPort}`, lan: !edgeOrigin, pairSeconds: edgeOrigin ? pairSeconds : null, devices: phones,
-    reopen: () => edgeTunnel && edgeTunnel.openPairing()
+    onePhone: Boolean(edgeOrigin && !edgeKey),
+    reopen: () => { // "Open pairing again" on the page does what [c] does
+      if (edgeTunnel) edgeTunnel.openPairing();
+      console.log(`\x1b[36mPairing open again${edgeOrigin ? ` for ${mins(pairSeconds)}` : ''} (from the pairing page).\x1b[0m`);
+    }
   });
   // No browser to open: asked not to, CI, over SSH (it would open on the remote machine), or Linux without a display.
-  const noBrowser = flags['no-open'] || process.env.TONDAVO_NO_BROWSER || process.env.CI || process.env.SSH_CONNECTION ||
+  const set = (v) => Boolean(v) && !/^(0|false|no|off)$/i.test(String(v));
+  const noBrowser = flags['no-open'] === true || set(flags['no-open']) || set(process.env.TONDAVO_NO_BROWSER) || set(process.env.CI) ||
+    Boolean(process.env.SSH_CONNECTION || process.env.SSH_CLIENT || process.env.SSH_TTY) ||
     (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY);
+  // Opened through a private file that redirects, so the page's token never shows in a process list (ps).
+  const openPairPage = () => {
+    try {
+      // Created fresh and exclusively ('wx', 0600): a planted symlink or a wider-mode file is refused, never followed.
+      fs.rmSync(pairFile, { force: true, recursive: true });
+      fs.writeFileSync(pairFile, `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>tondavo</title><script>location.replace(${JSON.stringify(pairPage.url)})</script>`, { mode: 0o600, flag: 'wx' });
+      openBrowser(pairFile);
+    } catch (_) {
+      console.log(`Pairing page (this computer only): ${pairPage.url}`);
+    }
+  };
   // The page is for when nobody sees this terminal (an agent runs tondavo) or a big code is easier to scan.
   // Skipped when a paired phone reconnects by itself within a few seconds.
-  if (!noBrowser) setTimeout(() => { if (!phones().length) openBrowser(pairPage.url); }, 4000).unref();
+  autoOpen = noBrowser ? null : setTimeout(() => { if (!phones().length) openPairPage(); }, 4000);
+  if (autoOpen) autoOpen.unref();
 
-  if (process.stdout.isTTY && process.env.TERM !== 'dumb') {
-    const mmss = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-    pairedSummary = (device) => [
-      `  \x1b[32m✓ ${device} connected.\x1b[0m \x1b[90mThe QR is hidden: [c] shows it again.\x1b[0m`,
-      `  ${header} \x1b[90m· ${displayUrl} · agent log .tondavo/live.jsonl\x1b[0m`,
-      `  \x1b[90mKeys: [o] pairing page · [c] pair again · [r] reload phone · [q] quit\x1b[0m`,
-      ''
-    ];
-    panel = createPanel({
-      qr: renderQrTerminal(openUrl, '  '),
-      pairSeconds: edgeOrigin ? pairSeconds : null,
-      side: (st) => [
-        header,
-        `\x1b[90m${displayUrl}\x1b[0m`,
-        '',
-        "Point your phone's camera here.",
-        `\x1b[90m${edgeOrigin ? 'Your app opens over HTTPS, only on that phone.' : 'The phone must be on the same Wi-Fi.'}\x1b[0m`,
-        '',
-        st.left === 0 ? '\x1b[33mPairing closed.\x1b[0m [c] opens it again.' : `\x1b[36m${st.spin}\x1b[0m Waiting for your phone…`,
-        st.left === 0 ? '' : `\x1b[90m  ${st.verb}${st.left == null ? '' : ` · closes in ${mmss(st.left)}`}\x1b[0m`,
-        '',
-        `\x1b[90m${edgeOrigin ? (edgeKey ? 'Owner key: no limits.' : 'Free: one phone per session.') : 'Agent log: .tondavo/live.jsonl'}\x1b[0m`,
-        `\x1b[90m[o] pairing page  [c] pair again  [r] reload  [q] quit\x1b[0m`
-      ]
-    });
+  const mins = (sec) => (sec < 60 ? `${sec} s` : `${Math.round(sec / 60)} min`);
+  const printQr = (again = false) => {
+    // Plain prints, never redrawn: the QR with its text beside it. The live parts (waiting, countdown, connected) are on the pairing page.
     console.log('');
-    panel.show();
-    const already = phones()[0]; // a phone that reconnected before the panel was drawn
-    if (already) panel.hide(pairedSummary(already.device));
+    console.log(besideQr(renderQrTerminal(openUrl, '  '), [
+      header,
+      `\x1b[90m${displayUrl}\x1b[0m`,
+      '',
+      "Point your phone's camera here.",
+      `\x1b[90m${edgeOrigin ? 'Your app opens over HTTPS, only on that phone.' : 'The phone must be on the same Wi-Fi.'}\x1b[0m`,
+      `\x1b[90m${noBrowser || again ? 'A bigger code: press [o] for the pairing page.' : 'A bigger code opens in your browser in a few seconds.'}\x1b[0m`,
+      '',
+      `\x1b[90m${edgeOrigin ? `Pairing closes in ${mins(pairSeconds)}. ${edgeKey ? 'Owner key: no limits.' : 'Free: one phone per session.'}` : 'Agent log: .tondavo/live.jsonl'}\x1b[0m`,
+      `\x1b[90m[o] pairing page  [c] pair again  [r] reload  [q] quit\x1b[0m`
+    ], process.stdout.columns || 80));
+    console.log('');
+  };
+  if (process.stdout.isTTY) {
+    printQr();
   } else {
     console.log('');
     console.log(`  ${header}`);
@@ -575,13 +586,14 @@ async function main() {
     console.log(`  \x1b[90mAgent log:\x1b[0m   .tondavo/live.jsonl`);
     console.log(`  \x1b[90mPairing page:\x1b[0m ${pairPage.url} \x1b[90m(this computer only)\x1b[0m`);
     console.log('');
-    console.log(renderQrTerminal(openUrl, '  '));
-    console.log('');
-    console.log("  No terminal here (an agent or a log): the pairing page opens in this computer's browser, or get your phone's pairing link with `npx tondavo pair`.");
+    // No QR here: this output often ends up in a log or an agent's transcript, and the QR holds the pairing secret.
+    console.log(noBrowser
+      ? "  No terminal here (an agent or a log): open the pairing page above in a browser on this computer, or get your phone's pairing link with `npx tondavo pair`."
+      : "  No terminal here (an agent or a log): the pairing page opens in this computer's browser in a few seconds, or get your phone's pairing link with `npx tondavo pair`.");
     console.log(`  \x1b[90m${edgeOrigin ? `Pairing is open for ${Math.round(pairSeconds / 60)} min (${edgeKey ? 'owner key: no limits' : 'free: one phone per session; --new for another'}).` : 'The phone must be on the same Wi-Fi.'}\x1b[0m\n`);
   }
 
-  const stopWatch = flags['no-watch']
+  stopWatch = flags['no-watch']
     ? () => {}
     : watchDirectory(cwd, (changedFile) => {
         const n = bridge.broadcastReload(changedFile);
@@ -601,10 +613,11 @@ async function main() {
       } else if (ch === 'c' || ch === 'C') {
         if (edgeTunnel) edgeTunnel.openPairing();
         pairPage.reopened();
-        if (panel) panel.show();
-        else console.log(`\x1b[36mPairing open again${edgeOrigin ? ` for ${Math.round(pairSeconds / 60)} min` : ''}: scan the QR.\x1b[0m`);
+        if (process.stdout.isTTY) printQr(true); // printed again at today's width: a resize may have broken the first one
+        console.log(`\x1b[36mPairing open again${edgeOrigin ? ` for ${mins(pairSeconds)}` : ''}: scan the QR.\x1b[0m`);
       } else if (ch === 'o' || ch === 'O') {
-        openBrowser(pairPage.url);
+        if (noBrowser) console.log(`Pairing page (this computer only): ${pairPage.url}`); // e.g. over SSH: open it where the browser is
+        else openPairPage();
       } else if (ch === 'r' || ch === 'R') {
         const n = bridge.broadcastReload('keypress');
         console.log(`\x1b[36m↻ Reloaded ${n} connected device(s)\x1b[0m`);
@@ -612,13 +625,13 @@ async function main() {
     });
   }
 
-  let shuttingDown = false;
   async function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
     stopWatch();
-    if (panel) panel.stop();
-    pairPage.stop();
+    if (autoOpen) clearTimeout(autoOpen);
+    if (pairPage) pairPage.stop();
+    try { fs.rmSync(pairFile, { force: true, recursive: true }); } catch (_) {}
     if (edgeTunnel) edgeTunnel.stop();
     bridge.stop(); // not awaited: server.close() waits forever on open app WebSockets
     process.exit(0);
@@ -630,7 +643,7 @@ async function main() {
 
 // Opens a URL in this computer's default browser; silently does nothing where there is none (a cloud sandbox).
 function openBrowser(url) {
-  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['explorer.exe', [url]] : ['xdg-open', [url]]; // explorer: no cmd.exe parsing of & in paths
   try { spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch (_) {}
 }
 
