@@ -1,7 +1,7 @@
 {
   "name": "tondavo",
   "version": "0.1.6",
-  "description": "Let your AI coding agent see and use your real phone: open localhost on your phone over HTTPS from a QR code, then read its errors, see its screen and tap, via MCP or commands.",
+  "description": "Test and debug your localhost web app on a real phone (iPhone Safari or any mobile browser) over HTTPS from a QR code. Your AI coding agent reads the page's errors and screen, taps, types and runs JS, via MCP or commands.",
   "homepage": "https://tondavo.com",
   "license": "MIT",
   "bin": {

@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.rozetyp/tondavo",
   "title": "Tondavo",
-  "description": "Your coding agent sees and uses your real phone: errors, screen, taps on your localhost app.",
+  "description": "Debug your localhost web app on your real phone: errors, screen, taps and JS for your coding agent.",
   "websiteUrl": "https://tondavo.com/docs/mcp",
   "repository": {
     "url": "https://github.com/rozetyp/tondavo",

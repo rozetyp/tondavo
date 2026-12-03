@@ -2,9 +2,9 @@
 
 # Tondavo
 
-Let your AI coding agent see and use your real phone.
+Test and debug your localhost web app on your real phone, together with your AI coding agent.
 
-Run one command next to your dev server. Your phone opens your localhost app over HTTPS from a QR code, with nothing to install on the phone. Your agent then reads the phone's errors, sees its screen, taps and types, and checks its own fix on the phone.
+Run one command next to your dev server. Your phone opens your localhost app over HTTPS from a QR code, with no USB cable and nothing to install on the phone. Your agent then works on that page: it reads its errors, sees what's on screen, taps and types, and checks its own fix on the phone.
 
 ```bash
 npx tondavo          # finds your dev server on the usual ports

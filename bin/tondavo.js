@@ -17,7 +17,7 @@ const COMMON_PORTS = [5173, 3000, 5174, 4321, 8080, 8000, 8888, 4000]; // Vite a
 const DEFAULT_EDGE = 'https://dev.tondavo.com';
 const KEY_FILE = path.join(os.homedir(), '.tondavo', 'key');
 
-// Optional: the owner's key lifts the free tier's limits (PLAN.md). Nobody else needs one.
+// Optional: the owner's key lifts the free tier's limits (REPO-MEMORY.md). Nobody else needs one.
 function loadEdgeKey() {
   if (process.env.TONDAVO_KEY) return process.env.TONDAVO_KEY.trim();
   try { return fs.readFileSync(KEY_FILE, 'utf8').trim(); } catch (_) { return ''; }
@@ -207,7 +207,7 @@ function parseFlags(argv) {
 
 function printHelp() {
   console.log(`
-\x1b[1mtondavo\x1b[0m — let your AI coding agent see and use your real phone (https://tondavo.com)
+\x1b[1mtondavo\x1b[0m — test and debug your localhost web app on your real phone, with your AI agent (https://tondavo.com)
 
 \x1b[1mUsage:\x1b[0m
   tondavo [port]                 Start live mobile sandbox (auto-detects local port if omitted)
