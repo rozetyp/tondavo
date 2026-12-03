@@ -212,7 +212,7 @@ function printHelp() {
 \x1b[1mUsage:\x1b[0m
   tondavo [port]                 Start live mobile sandbox (auto-detects local port if omitted)
   tondavo status                 Show connected phone count and session info
-  tondavo link                   Print the pairing link (for pasting into a chat when there's no terminal QR)
+  tondavo pair                   Print your phone's pairing link (when nobody can see the QR, e.g. a cloud agent)
   tondavo --version              Print the version
   tondavo logs [--type X] [--limit N] [--json]  Recent phone events (js_error, net_error, dead_tap…)
   tondavo eval "<js>" [--timeout ms]  Evaluate JS live inside the connected phone's browser (default 5 s)
@@ -253,10 +253,11 @@ async function runSubcommand(cmd, positional, flags) {
 
   const session = loadActiveSession();
 
-  // The pairing link as text, for an agent to hand to the user in chat (cloud agents, no terminal for the QR).
-  if (cmd === 'link') {
+  // Your own phone's pairing link as text, for an agent to show you in chat when nobody sees the terminal QR.
+  // One phone per session; sending your app to other people's phones is Pro (share links), not this.
+  if (cmd === 'pair') {
     console.log(session.openUrl);
-    console.error('This link pairs a phone with this session, like the QR code: open it on your phone. Share it only with yourself.');
+    console.error('Open this on your own phone to pair it (the same link as the QR code). One phone per session.');
     return;
   }
 
@@ -430,7 +431,7 @@ async function main() {
     require('../lib/mcp').run(); // stdio MCP server; reads the session per call, so it can start before tondavo
     return;
   }
-  if (first && ['status', 'link', 'logs', 'reload', 'eval', 'dom', 'screen', 'shot', 'tap', 'longpress', 'type', 'swipe', 'keys', 'paste', 'drop', 'attach', 'pinch', 'sim', 'wait', 'help'].includes(first)) {
+  if (first && ['status', 'pair', 'logs', 'reload', 'eval', 'dom', 'screen', 'shot', 'tap', 'longpress', 'type', 'swipe', 'keys', 'paste', 'drop', 'attach', 'pinch', 'sim', 'wait', 'help'].includes(first)) {
     await runSubcommand(first, positional, flags);
     return;
   }
@@ -527,7 +528,7 @@ async function main() {
   console.log('');
   if (edgeOrigin) {
     console.log('  \x1b[90mPoint your phone\'s camera at the QR code.\x1b[0m');
-    if (!process.stdout.isTTY) console.log('  No terminal here (an agent or a log): get the pairing link as text with `npx tondavo link`.');
+    if (!process.stdout.isTTY) console.log("  No terminal here (an agent or a log): get your phone's pairing link with `npx tondavo pair`.");
     console.log(`  \x1b[90mPairing is open for ${Math.round(pairSeconds / 60)} min (${edgeKey ? 'owner key: no limits' : 'free: one phone per session; --new for another'}).${process.stdin.isTTY ? ' Keys: [c] reopen pairing · [r] reload phone · [q] quit' : ''}\x1b[0m\n`);
   } else {
     console.log('  \x1b[90mScan the QR with the phone camera; the phone must be on the same Wi-Fi. Keys: [r] reload phone · [q] quit\x1b[0m\n');

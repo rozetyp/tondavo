@@ -29,6 +29,8 @@ jobs:
       - name: MCP Registry
         run: |
           V=$(node -p "require('./server.json').version")
+          # npm processes a new version for a minute or two; the registry checks the package, so wait for it
+          for i in $(seq 1 30); do npm view "tondavo@$V" version >/dev/null 2>&1 && break; sleep 10; done
           if curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.rozetyp/tondavo" | grep -q "\"version\":\"$V\""; then echo "$V is already in the MCP Registry"; exit 0; fi
           curl -sL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
           ./mcp-publisher login github-oidc
