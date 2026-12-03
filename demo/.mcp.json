@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tondavo": {
+      "command": "node",
+      "args": ["../bin/tondavo.js", "mcp"]
+    }
+  }
+}

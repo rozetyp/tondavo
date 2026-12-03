@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>tondavo lab</title>
+<style>
+  body { margin: 0; font: 16px -apple-system, system-ui, sans-serif; background: #f6f6f6; color: #111; }
+  h1 { font-size: 20px; margin: 16px; }
+  section { background: #fff; margin: 12px; padding: 12px; border-radius: 12px; position: relative; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #888; margin: 0 0 8px; }
+  button, .pad { font: inherit; padding: 12px 16px; border-radius: 10px; border: 1px solid #ccc; background: #fafafa; margin: 4px 4px 4px 0; }
+  .pad { display: inline-block; user-select: none; -webkit-user-select: none; }
+  input, textarea, select { font: inherit; padding: 8px; border: 1px solid #ccc; border-radius: 8px; width: 100%; box-sizing: border-box; margin: 4px 0; }
+  #swipe { height: 80px; background: #eef; border-radius: 10px; display: flex; align-items: center; justify-content: center; touch-action: none; }
+  #list { height: 120px; overflow: auto; border: 1px solid #ddd; border-radius: 8px; }
+  #list div { padding: 10px; border-bottom: 1px solid #eee; }
+  #ghost { position: absolute; left: 0; top: 30px; width: 100%; height: 60px; opacity: 0; z-index: 5; }
+  #out { font: 12px ui-monospace, monospace; white-space: pre-wrap; background: #111; color: #9f9; margin: 12px; padding: 12px; border-radius: 12px; min-height: 60px; }
+</style>
+</head>
+<body>
+<h1>tondavo lab</h1>
+<!-- Each element tests one capability and records which events reach it (and whether they were trusted). -->
+
+<section><h2>Taps</h2>
+  <button id="btn">click (0)</button>
+  <span class="pad" id="touchOnly">touch only (0)</span>
+  <span class="pad" id="pointerOnly">pointer only (0)</span>
+  <span class="pad" id="longpress">long-press (0)</span>
+</section>
+
+<section><h2>Swipe</h2><div id="swipe">swipe me sideways</div></section>
+
+<section><h2>Forms</h2>
+  <input id="name" placeholder="name">
+  <textarea id="notes" rows="2" placeholder="notes"></textarea>
+  <select id="pick"><option>Apple</option><option>Banana</option><option>Cherry</option></select>
+  <label><input id="agree" type="checkbox" style="width:auto"> I agree</label>
+</section>
+
+<section><h2>Input methods</h2>
+  <input id="chat" placeholder="press Enter to send">
+  <div id="pasteBox" class="pad" tabindex="0">paste here</div>
+  <div id="dropZone" class="pad">drop a file here</div>
+  <input id="upload" type="file">
+  <div id="pinchBox" class="pad" style="touch-action:none">pinch me</div>
+</section>
+
+<section><h2>Scroll list</h2><div id="list"></div></section>
+
+<section><h2>Hidden overlay</h2>
+  <button id="covered">covered (0)</button>
+  <div id="ghost"></div>
+</section>
+
+<section><h2>Problems on demand</h2>
+  <button id="ok">fetch ok</button>
+  <button id="fail">fetch 500</button>
+  <button id="slow">fetch slow (5 s)</button>
+  <button id="err">throw error</button>
+  <button id="reject">unhandled rejection</button>
+  <button id="wide">too wide</button>
+</section>
+
+<section><h2>Device</h2>
+  <button id="mic">mic</button>
+  <button id="cam">camera</button>
+  <button id="beep">beep</button>
+  <button id="geo">location</button>
+</section>
+
+<div id="out"></div>
+
+<script>
+  const lab = (window.__lab = { counts: {}, events: [] });
+  const out = document.getElementById('out');
+  const note = (id, type, e) => {
+    lab.counts[id] = (lab.counts[id] || 0) + 1;
+    lab.events.push({ id, type, trusted: e ? e.isTrusted : null, t: Math.round(performance.now()) });
+    if (lab.events.length > 200) lab.events.shift();
+    out.textContent = lab.events.slice(-8).map((x) => `${x.id} ${x.type}${x.trusted === false ? ' (scripted)' : ''}`).join('\n');
+  };
+  const label = (id, text) => { document.getElementById(id).textContent = `${text} (${lab.counts[id] || 0})`; };
+
+  document.getElementById('btn').addEventListener('click', (e) => { note('btn', 'click', e); label('btn', 'click'); });
+  const touchOnly = document.getElementById('touchOnly');
+  touchOnly.addEventListener('touchend', (e) => { note('touchOnly', 'touchend', e); label('touchOnly', 'touch only'); });
+  const pointerOnly = document.getElementById('pointerOnly');
+  pointerOnly.addEventListener('pointerdown', (e) => { note('pointerOnly', 'pointerdown', e); label('pointerOnly', 'pointer only'); });
+
+  let pressT = 0;
+  const lp = document.getElementById('longpress');
+  lp.addEventListener('pointerdown', () => { pressT = performance.now(); });
+  lp.addEventListener('pointerup', (e) => { if (performance.now() - pressT > 500) { note('longpress', 'longpress', e); label('longpress', 'long-press'); } });
+
+  let sx = null;
+  const sw = document.getElementById('swipe');
+  sw.addEventListener('touchstart', (e) => { sx = e.changedTouches[0].clientX; });
+  sw.addEventListener('touchend', (e) => {
+    const dx = e.changedTouches[0].clientX - sx;
+    if (Math.abs(dx) > 60) { note('swipe', dx > 0 ? 'swipe-right' : 'swipe-left', e); sw.textContent = `swiped ${dx > 0 ? 'right' : 'left'} (${lab.counts.swipe})`; }
+  });
+
+  for (const id of ['name', 'notes']) document.getElementById(id).addEventListener('input', (e) => note(id, 'input', e));
+  document.getElementById('pick').addEventListener('change', (e) => note('pick', 'change:' + e.target.value, e));
+  document.getElementById('agree').addEventListener('change', (e) => note('agree', e.target.checked ? 'checked' : 'unchecked', e));
+
+  const chat = document.getElementById('chat');
+  chat.addEventListener('keydown', (e) => { if (e.key === 'Enter') { note('chat', 'sent:' + chat.value, e); chat.value = ''; } });
+  document.getElementById('pasteBox').addEventListener('paste', (e) => {
+    e.preventDefault();
+    const f = e.clipboardData.files[0];
+    note('pasteBox', f ? `file:${f.name}:${f.size}` : 'text:' + e.clipboardData.getData('text/plain'), e);
+  });
+  const dz = document.getElementById('dropZone');
+  dz.addEventListener('dragover', (e) => e.preventDefault());
+  dz.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; note('dropZone', f ? `file:${f.name}:${f.size}` : 'empty', e); });
+  document.getElementById('upload').addEventListener('change', (e) => { const f = e.target.files[0]; note('upload', f ? `file:${f.name}:${f.size}` : 'empty', e); });
+  let d0 = 0, lastScale = 1;
+  const pb = document.getElementById('pinchBox');
+  const span = (t) => Math.abs(t[0].clientX - t[1].clientX);
+  pb.addEventListener('touchstart', (e) => { if (e.touches.length === 2) d0 = span(e.touches); });
+  pb.addEventListener('touchmove', (e) => { if (e.touches.length === 2 && d0) lastScale = span(e.touches) / d0; });
+  pb.addEventListener('touchend', (e) => { if (d0) { note('pinchBox', 'scale:' + lastScale.toFixed(1), e); d0 = 0; } });
+  document.addEventListener('visibilitychange', () => note('page', document.visibilityState));
+  window.addEventListener('offline', () => note('page', 'offline'));
+  window.addEventListener('online', () => note('page', 'online'));
+
+  const list = document.getElementById('list');
+  for (let i = 1; i <= 30; i++) list.insertAdjacentHTML('beforeend', `<div>row ${i}</div>`);
+  list.addEventListener('scroll', () => { lab.listScroll = Math.round(list.scrollTop); });
+
+  document.getElementById('covered').addEventListener('click', (e) => { note('covered', 'click', e); label('covered', 'covered'); });
+
+  const on = (id, fn) => document.getElementById(id).addEventListener('click', (e) => { note(id, 'click', e); fn(e); });
+  on('ok', () => fetch('/api/ok').then((r) => r.json()).then((j) => note('ok', 'response:' + j.ok)));
+  on('fail', () => fetch('/api/fail').then((r) => note('fail', 'status:' + r.status)));
+  on('slow', () => fetch('/api/slow').then((r) => note('slow', 'status:' + r.status)));
+  on('err', () => setTimeout(() => { throw new Error('lab: thrown on purpose'); }));
+  on('reject', () => Promise.reject(new Error('lab: rejected on purpose')));
+  on('wide', () => document.body.insertAdjacentHTML('beforeend', '<div id="wideBox" style="width:900px;height:20px;background:#fdd">too wide</div>'));
+  on('mic', () => navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { note('mic', 'granted'); s.getTracks().forEach((t) => t.stop()); }, (err) => note('mic', 'refused:' + err.name)));
+  on('cam', () => navigator.mediaDevices.getUserMedia({ video: true }).then((s) => { note('cam', 'granted'); s.getTracks().forEach((t) => t.stop()); }, (err) => note('cam', 'refused:' + err.name)));
+  on('beep', () => {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume().then(() => {
+      const o = ctx.createOscillator(); o.frequency.value = 880; o.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.2);
+      note('beep', 'audio:' + ctx.state);
+    });
+  });
+  on('geo', () => navigator.geolocation.getCurrentPosition((p) => note('geo', `granted:${p.coords.latitude},${p.coords.longitude}`), (err) => note('geo', 'refused:' + err.code), { timeout: 8000 }));
+</script>
+</body>
+</html>

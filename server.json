@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.rozetyp/tondavo",
+  "title": "Tondavo",
+  "description": "Your coding agent sees and uses your real phone: errors, screen, taps on your localhost app.",
+  "websiteUrl": "https://tondavo.com/docs/mcp",
+  "repository": {
+    "url": "https://github.com/rozetyp/tondavo",
+    "source": "github"
+  },
+  "version": "0.1.4",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "tondavo",
+      "version": "0.1.4",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }],
+      "environmentVariables": [
+        {
+          "name": "TONDAVO_DIR",
+          "description": "Folder where `npx tondavo` runs, if the agent starts somewhere else (monorepos)",
+          "isRequired": false,
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}

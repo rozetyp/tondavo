@@ -1,0 +1,48 @@
+{
+  "name": "tondavo",
+  "version": "0.1.4",
+  "description": "Let your AI coding agent see and use your real phone: open localhost on your phone over HTTPS from a QR code, then read its errors, see its screen and tap, via MCP or commands.",
+  "homepage": "https://tondavo.com",
+  "license": "MIT",
+  "bin": {
+    "tondavo": "bin/tondavo.js"
+  },
+  "scripts": {
+    "start": "node ./bin/tondavo.js",
+    "test": "node ./test/e2e.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "localhost",
+    "mobile",
+    "iphone",
+    "android",
+    "safari",
+    "debugging",
+    "mcp",
+    "claude-code",
+    "ai-agent",
+    "https",
+    "tunnel",
+    "vite",
+    "nextjs"
+  ],
+  "author": "rozetyp <hello@tondavo.com> (https://github.com/rozetyp)",
+  "bugs": {
+    "url": "https://github.com/rozetyp/tondavo/issues",
+    "email": "hello@tondavo.com"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rozetyp/tondavo.git"
+  },
+  "mcpName": "io.github.rozetyp/tondavo"
+}

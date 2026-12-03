@@ -1,0 +1,35 @@
+# Publishes to npm (trusted publishing over OIDC, with provenance) and to the MCP Registry, with no tokens:
+# push a tag like v0.1.5 whose number matches package.json. Run by hand to republish metadata for the current version.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing and the MCP Registry log in with GitHub's OIDC token
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm install -g npm@latest # trusted publishing needs npm 11.5 or later
+      - name: Tag matches package.json
+        if: github.event_name == 'push'
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: node test/bridge.test.js
+      - name: npm
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if npm view "tondavo@$V" version >/dev/null 2>&1; then echo "tondavo@$V is already on npm"; else npm publish --access public; fi
+      - name: MCP Registry
+        run: |
+          V=$(node -p "require('./server.json').version")
+          if curl -s "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.rozetyp/tondavo" | grep -q "\"version\":\"$V\""; then echo "$V is already in the MCP Registry"; exit 0; fi
+          curl -sL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

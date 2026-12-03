@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meetups near you</title>
+<style>
+  body { margin: 0; font: 16px -apple-system, system-ui, sans-serif; background: #f4f4f5; color: #18181b; }
+  header { padding: 20px 16px 8px; }
+  h1 { margin: 0; font-size: 26px; }
+  .sub { color: #71717a; margin-top: 4px; }
+  ul { list-style: none; margin: 0; padding: 8px 12px 24px; }
+  li { background: #fff; border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .when { color: #4f46e5; font-weight: 600; font-size: 14px; }
+  .title { font-size: 18px; font-weight: 600; margin: 4px 0 2px; }
+  .place { color: #71717a; font-size: 14px; }
+  .row { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+  .soon { font-size: 13px; color: #16a34a; }
+  a.cal { font-size: 13px; color: #4f46e5; text-decoration: none; border: 1px solid #c7d2fe; padding: 6px 10px; border-radius: 999px; }
+  #status { padding: 0 16px; color: #71717a; font-size: 14px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Meetups near you</h1>
+    <div class="sub">This week in Dubai</div>
+  </header>
+  <div id="status">Loading…</div>
+  <ul id="events"></ul>
+  <script src="/app.js"></script>
+</body>
+</html>
